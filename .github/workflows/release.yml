@@ -44,7 +44,7 @@ jobs:
           test "$TAG" = "v$version"
           gem build rspec_junit_formatter.gemspec
 
-      - uses: rubygems/configure-rubygems-credentials@v2.1.0
+      - uses: rubygems/configure-rubygems-credentials@v2.2.0
         with:
           trusted-publisher: true
 

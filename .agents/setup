@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "$0")/.."
+ruby="ruby@$(<.ruby-version)"
+bundler=$(awk '/^BUNDLED WITH$/ { getline; print $1; exit }' Gemfile.lock)
+mise="$HOME/.local/bin/mise"
+
+if [[ ! -x "$mise" ]]; then
+  echo "Installing mise"
+  time curl -fsSL https://mise.run | MISE_VERSION=2026.11.16 MISE_INSTALL_PATH="$mise" sh
+fi
+
+export MISE_RUBY_COMPILE=false
+if ! ruby_dir=$("$mise" where "$ruby" 2>/dev/null); then
+  echo "Installing $ruby"
+  time "$mise" install "$ruby"
+  ruby_dir=$("$mise" where "$ruby")
+fi
+export PATH="$ruby_dir/bin:$PATH"
+
+if ! gem list --installed --exact bundler --version "$bundler" >/dev/null; then
+  echo "Installing Bundler $bundler"
+  time gem install bundler --version "$bundler" --no-document
+fi
+
+echo "Checking the locked development bundle"
+if ! BUNDLE_GEMFILE=Gemfile BUNDLE_FROZEN=true bundle "_${bundler}_" check; then
+  time BUNDLE_GEMFILE=Gemfile BUNDLE_FROZEN=true bundle "_${bundler}_" install
+fi
+
+for gemfile in gemfiles/*.gemfile; do
+  echo "Checking $gemfile"
+  if [[ ! -f "$gemfile.lock" ]] || ! BUNDLE_GEMFILE="$gemfile" bundle "_${bundler}_" check; then
+    time BUNDLE_GEMFILE="$gemfile" bundle "_${bundler}_" install
+  fi
+done
+
+# Amp and its supervised commands start separate login shells after setup.
+mkdir -p "$HOME/.config/amp"
+printf 'case "$PWD" in\n  %q|%q/*)\n    case ":$PATH:" in\n      *:%q:*) ;;\n      *) export PATH=%q:"$PATH" ;;\n    esac ;;\nesac\n' \
+  "$PWD" "$PWD" "$ruby_dir/bin" "$ruby_dir/bin" > "$HOME/.config/amp/rspec_junit_formatter-ruby.sh"
+hook='source "$HOME/.config/amp/rspec_junit_formatter-ruby.sh"'
+if ! grep -Fqx "$hook" "$HOME/.bash_profile" 2>/dev/null; then
+  printf '\n%s\n' "$hook" >> "$HOME/.bash_profile"
+fi
